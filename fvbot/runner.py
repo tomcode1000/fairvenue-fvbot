@@ -59,6 +59,7 @@ class Bot:
         self.equity: list[tuple[int, Decimal]] = []
         self.backoff_until = 0
         self.stopping = False
+        self.key_changed = None                       # callable -> bool, set by main()
 
     async def heartbeat(self, now_ms: int) -> None:
         if (not self.live or now_ms - self.last_beat < self.cfg.heartbeat_ms
@@ -128,14 +129,37 @@ class Bot:
             if self.stopping and (not self.live or acts == []):
                 self.journal.write("stopped")
                 return                                # flat, nothing resting
+            if self.key_changed and self.key_changed():
+                self.journal.write("key_changed")     # systemd restarts us on the new key
+                self.stopping = True
             await asyncio.sleep(max(0.0, self.cfg.loop_ms / 1000 - (time.time() - t0)))
+
+
+def _mtime(path: str) -> int | None:
+    try:
+        return os.stat(path).st_mtime_ns
+    except OSError:
+        return None
+
+
+def custody_for(custody: str, key_path: str, init: bool) -> tuple[str, bool]:
+    """Resolve the continuity DB. Given a directory, use one DB per bot key
+    (named by its public agent key) and initialize it only when it is new;
+    an existing DB is never re-initialized."""
+    if not os.path.isdir(custody):
+        return custody, init
+    with open(key_path, encoding="utf-8") as f:
+        pub = json.load(f)["delegation"]["material"]["agent_public_key"]
+    path = os.path.join(custody, f"agent-{pub[2:18]}.sqlite")
+    return path, not os.path.exists(path)
 
 
 def main(argv=None) -> None:
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--key", required=True)
     p.add_argument("--installation", required=True)
-    p.add_argument("--custody", required=True)
+    p.add_argument("--custody", required=True,
+                   help="continuity .sqlite file, or a directory holding one per bot key")
     p.add_argument("--init", action="store_true", help="first run only: create continuity")
     p.add_argument("--live", action="store_true", help="send orders (default: dry run)")
     p.add_argument("--config")
@@ -145,9 +169,12 @@ def main(argv=None) -> None:
 
     from .exchange import LiveExchange
     cfg = Config.load(args.config)
-    ex = LiveExchange.open(args.key, args.installation, args.custody, args.init,
-                           cfg.order_lifetime_ms)
+    custody, init = custody_for(args.custody, args.key, args.init)
+    ex = LiveExchange.open(args.key, args.installation, custody, init, cfg.order_lifetime_ms)
     bot = Bot(ex, cfg, Journal(args.journal), live=args.live)
+    bot.journal.write("start", custody=os.path.basename(custody), init=init, live=args.live)
+    stamp = os.stat(args.key).st_mtime_ns
+    bot.key_changed = lambda: _mtime(args.key) != stamp
 
     async def go():
         if args.once:

@@ -35,7 +35,7 @@ Wants=network-online.target
 [Service]
 User=fvbot
 WorkingDirectory=$STATE
-ExecStart=$APP/.venv/bin/python -m fvbot.runner --key $SECRETS/bot-key.json --installation $SECRETS/installation.json --custody $STATE/continuity/original.sqlite --journal $STATE/journal.jsonl --config $APP/config.json \$FVBOT_FLAGS
+ExecStart=$APP/.venv/bin/python -m fvbot.runner --key $SECRETS/bot-key.json --installation $SECRETS/installation.json --custody $STATE/continuity --journal $STATE/journal.jsonl --config $APP/config.json \$FVBOT_FLAGS
 Environment=PYTHONPATH=$APP
 Environment=FVBOT_FLAGS=
 Restart=always

@@ -270,3 +270,25 @@ def test_stop_flattens_then_exits(tmp_path):
     b.stopping = True
     run(asyncio.wait_for(b.run(), 5))
     assert ex.position == 0 and not ex.orders
+
+
+def test_custody_dir_gives_one_db_per_key(tmp_path):
+    from fvbot.runner import custody_for
+    key = tmp_path / "k.json"
+    key.write_text(json.dumps({"delegation": {"material": {"agent_public_key": "0x" + "ab" * 32}}}))
+    d = tmp_path / "c"
+    d.mkdir()
+    path, init = custody_for(str(d), str(key), False)
+    assert path.endswith("agent-" + "ab" * 8 + ".sqlite") and init is True
+    open(path, "w").close()
+    assert custody_for(str(d), str(key), True) == (path, False)  # never re-initialize
+    assert custody_for(str(tmp_path / "x.sqlite"), str(key), True) == (str(tmp_path / "x.sqlite"), True)
+
+
+def test_key_change_stops_bot_cleanly(tmp_path):
+    ex = sim()
+    b = bot(ex, path=str(tmp_path / "j"), cfg=Config(loop_ms=0))
+    b.key_changed = lambda: True
+    run(asyncio.wait_for(b.run(), 5))
+    kinds = [json.loads(line)["kind"] for line in open(tmp_path / "j")]
+    assert "key_changed" in kinds and kinds[-1] == "stopped" and not ex.orders
