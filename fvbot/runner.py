@@ -19,7 +19,8 @@ from decimal import Decimal
 
 from .config import Config
 from .metrics import DAY_MS, day_report
-from .model import Cancel, KillAll, Place
+from .budget import Churn, fee_switch
+from .model import Cancel, FeeMode, KillAll, Place
 from .risk import DayGuard, blockers, filter_actions, flatten
 from .strategy import decide
 
@@ -48,13 +49,17 @@ def describe(a) -> dict:
         return {"op": "cancel", "id": a.order_id, "why": a.reason}
     if isinstance(a, KillAll):
         return {"op": "kill_all", "why": a.reason}
+    if isinstance(a, FeeMode):
+        return {"op": "fee_mode", "mode": a.mode, "why": a.reason}
     return {"op": "?"}
 
 
 class Bot:
-    def __init__(self, exchange, cfg: Config, journal: Journal, live: bool):
+    def __init__(self, exchange, cfg: Config, journal: Journal, live: bool,
+                 day_path: str | None = None):
         self.ex, self.cfg, self.journal, self.live = exchange, cfg, journal, live
-        self.guard = DayGuard(cfg)
+        self.guard = DayGuard(cfg, path=day_path)
+        self.churn = Churn(cfg)
         self.last_beat = 0
         self.equity: list[tuple[int, Decimal]] = []
         self.backoff_until = 0
@@ -99,7 +104,11 @@ class Bot:
                 actions = [Cancel(o.order_id, "blocked") for o in state.open_orders
                            if o.side is not None and not o.reduce_only]
             else:
-                actions = filter_actions(decide(state, self.cfg), state, self.cfg)
+                actions = fee_switch(state, self.cfg) or decide(state, self.cfg)
+                if not actions:
+                    actions = self.churn.plan(state, self.guard.day_pnl(state),
+                                              self.guard.peak_pnl)
+                actions = filter_actions(actions, state, self.cfg)
         for a in actions:
             if not self.live:
                 self.journal.write("dry_run", **describe(a))
@@ -171,7 +180,9 @@ def main(argv=None) -> None:
     cfg = Config.load(args.config)
     custody, init = custody_for(args.custody, args.key, args.init)
     ex = LiveExchange.open(args.key, args.installation, custody, init, cfg.order_lifetime_ms)
-    bot = Bot(ex, cfg, Journal(args.journal), live=args.live)
+    day_path = os.path.join(os.path.dirname(os.path.abspath(args.journal)), "day-state.json")
+    bot = Bot(ex, cfg, Journal(args.journal), live=args.live,
+              day_path=day_path if args.live else None)
     bot.journal.write("start", custody=os.path.basename(custody), init=init, live=args.live)
     stamp = os.stat(args.key).st_mtime_ns
     bot.key_changed = lambda: _mtime(args.key) != stamp

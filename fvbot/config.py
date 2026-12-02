@@ -24,6 +24,13 @@ class Config:
     heartbeat_ms: int = 60_000                   # dead man's switch refresh
     heartbeat_grace_ms: int = 90_000             # switch fires this long after last beat
     loop_ms: int = 2_000
+    fee_mode: str = ""                           # "PNL" or "FIXED" to switch once flat; "" leaves it
+    churn_enabled: bool = False                  # spend day profit on extra taker volume
+    churn_size: Decimal = Decimal("0.001")       # BTC per churn round trip
+    churn_keep_frac: Decimal = Decimal("0.5")    # never give back more than this share of peak day PnL
+    churn_reserve: Decimal = Decimal("0.10")     # USDC of day PnL always kept
+    churn_interval_ms: int = 10_000              # at most one round trip per interval
+    churn_max_spread_bps: Decimal = Decimal("10")  # skip when the book is wide
 
     @classmethod
     def load(cls, path: str | None) -> "Config":
@@ -41,6 +48,8 @@ class Config:
             default = getattr(cfg, k)
             if isinstance(default, bool):
                 coerced[k] = bool(v)
+            elif isinstance(default, str):
+                coerced[k] = str(v)
             elif isinstance(default, Decimal):
                 coerced[k] = Decimal(str(v))
             else:

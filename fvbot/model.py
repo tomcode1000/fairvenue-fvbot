@@ -56,6 +56,8 @@ class State:
     admission_open: bool = True
     admission_reasons: tuple[str, ...] = ()
     clock_skew_ms: int = 0    # local clock minus server time
+    fee_mode: int | None = None   # 0 FIXED, 1 PNL (signed context)
+    settings_enabled: bool | None = None
 
     @property
     def open_orders(self) -> list[Order]:
@@ -94,6 +96,15 @@ class Cancel:
 
     def to_action(self) -> dict:
         return {"type": "cancel", "order_id": self.order_id}
+
+
+@dataclass(frozen=True)
+class FeeMode:
+    mode: str                 # "FIXED" | "PNL"
+    reason: str = ""
+
+    def to_action(self) -> dict:
+        return {"type": "fee_mode", "mode": self.mode}
 
 
 @dataclass(frozen=True)

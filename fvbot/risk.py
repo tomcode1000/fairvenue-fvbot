@@ -1,6 +1,8 @@
 """Guards that sit between the strategy and the exchange."""
 from __future__ import annotations
 
+import json
+import os
 from dataclasses import dataclass, field, replace
 from decimal import Decimal
 
@@ -16,11 +18,42 @@ class DayGuard:
     start_equity: Decimal | None = None
     halted: bool = False
     notes: list[str] = field(default_factory=list)
+    peak_pnl: Decimal = Decimal(0)
+    path: str | None = None                      # persists day start across restarts
+
+    def _load(self, day: int) -> bool:
+        if not self.path:
+            return False
+        try:
+            with open(self.path, encoding="utf-8") as f:
+                raw = json.load(f)
+        except (OSError, ValueError):
+            return False
+        if raw.get("day") != day:
+            return False
+        self.day, self.start_equity = day, Decimal(raw["start_equity"])
+        self.peak_pnl = Decimal(raw.get("peak_pnl", "0"))
+        return True
+
+    def _save(self) -> None:
+        if not self.path:
+            return
+        tmp = self.path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump({"day": self.day, "start_equity": str(self.start_equity),
+                       "peak_pnl": str(self.peak_pnl)}, f)
+        os.replace(tmp, self.path)
 
     def update(self, state: State) -> None:
         day = state.now_ms // 86_400_000
-        if day != self.day:
+        if day != self.day and not self._load(day):
             self.day, self.start_equity, self.halted = day, state.equity, False
+            self.peak_pnl = Decimal(0)
+            self._save()
+        pnl = self.day_pnl(state)
+        if pnl > self.peak_pnl:
+            self.peak_pnl = pnl
+            self._save()
         if (self.start_equity is not None
                 and state.equity - self.start_equity <= -self.cfg.daily_loss_limit):
             if not self.halted:

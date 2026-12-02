@@ -6,5 +6,10 @@
   "take_enabled": true,
   "take_edge_bps": "3.0",
   "unwind_bps": "1.0",
-  "daily_loss_limit": "25"
+  "daily_loss_limit": "25",
+  "fee_mode": "PNL",
+  "churn_enabled": true,
+  "churn_keep_frac": "0.5",
+  "churn_reserve": "0.10",
+  "churn_interval_ms": 10000
 }

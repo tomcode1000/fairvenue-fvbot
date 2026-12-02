@@ -72,7 +72,8 @@ def state_from_view(view: dict, now_ms: int | None = None) -> tuple[State, int |
         entry=Decimal(acct["position_entry_price"]) if acct.get("position_entry_price") else None,
         wallet=Decimal(acct.get("wallet_balance") or 0),
         orders=orders, fills=fills,
-        admission_open=bool(adm.get("open")), admission_reasons=tuple(adm.get("reasons") or ()))
+        admission_open=bool(adm.get("open")), admission_reasons=tuple(adm.get("reasons") or ()),
+        fee_mode=ctx.get("fee_mode"), settings_enabled=ctx.get("account_settings_enabled"))
     return st, mark_ms
 
 
@@ -118,7 +119,7 @@ class LiveExchange:
     async def send(self, action: dict) -> dict:
         from fairvenue_schema6 import AgentError
         kind = action["type"]
-        one_shot = kind in ("kill_all", "cancel", "dead_man_switch") or (
+        one_shot = kind in ("kill_all", "cancel", "dead_man_switch", "fee_mode") or (
             kind == "place" and action["order"]["time_in_force"] != "GTC")
         lifetime = 30_000 if one_shot else self.lifetime_ms
         try:
@@ -164,6 +165,7 @@ class SimExchange:
         self.sent: list[dict] = []
         self._n = 0
         self.admission_open = True
+        self.fee_mode = 0
 
     # --- feed -----------------------------------------------------------
     def set_market(self, now_ms: int, mark, bids, asks, mark_ms: int | None = None):
@@ -197,6 +199,14 @@ class SimExchange:
     def _fill(self, oid, side, role, price, qty):
         fee = price * qty * (self.maker_fee if role == "maker" else self.taker_fee)
         signed = qty if side == BUY else -qty
+        if self.fee_mode == 1:   # PNL mode: fee only on the profit of a closing fill
+            fee = Decimal(0)
+            pos = self.position
+            if pos and (pos > 0) != (signed > 0) and self.entry is not None:
+                closed = min(abs(signed), abs(pos))
+                gain = closed * (price - self.entry) * (1 if pos > 0 else -1)
+                if gain > 0:
+                    fee = gain * (Decimal("0.02") + (Decimal("0.04") if role == "taker" else 0))
         pos, new = self.position, self.position + signed
         if pos == 0 or (pos > 0) == (signed > 0):
             self.entry = price if pos == 0 else (self.entry * abs(pos) + price * qty) / abs(new)
@@ -224,7 +234,8 @@ class SimExchange:
         return State(now_ms=self.now_ms, mark=self.mark, bids=bids, asks=asks,
                      tick=self.tick, step=self.step, position=self.position,
                      entry=self.entry, wallet=self.wallet, orders=orders,
-                     fills=list(self.fills[-64:]), admission_open=self.admission_open)
+                     fills=list(self.fills[-64:]), admission_open=self.admission_open,
+                     fee_mode=self.fee_mode, settings_enabled=True)
 
     async def read(self) -> tuple[State, int | None]:
         return self.state(), self.mark_ms
@@ -241,6 +252,11 @@ class SimExchange:
             self.orders.clear()
             return {"ok": True}
         if kind == "dead_man_switch":
+            return {"ok": True}
+        if kind == "fee_mode":
+            if self.position != 0 or self.orders:
+                return {"ok": False, "code": "rejected"}
+            self.fee_mode = 0 if action["mode"] == "FIXED" else 1
             return {"ok": True}
         o = action["order"]
         side, price, qty = o["side"], Decimal(o["price"]), Decimal(o["quantity"])
