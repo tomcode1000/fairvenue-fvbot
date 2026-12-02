@@ -202,3 +202,21 @@ def test_no_unwind_when_flat_or_disabled():
     assert unwind(state(bids=[("60219", "1")]), CFG) == []
     assert unwind(state(position="0.001", bids=[("60219", "1")]),
                   replace(CFG, unwind_enabled=False)) == []
+
+
+def test_unwind_cancels_own_quote_that_would_self_trade_first():
+    # our bid at 60219.5 sits above the LP bid we unwind into
+    own = quote("0xb", BUY, "60219.5", "0.002")
+    s = state(position="0.002", bids=[("60219.5", "0.002"), ("60219", "0.005")],
+              orders=[own, quote("0xs", SELL, "60300", "0.002")])
+    acts = decide(s, CFG)
+    assert acts[0] == Cancel("0xb", reason="self_cross")
+    assert isinstance(acts[1], Place) and acts[1].reduce_only and acts[1].side == SELL
+    assert all(not (isinstance(a, Cancel) and a.order_id == "0xs") for a in acts)
+
+
+def test_take_cancels_own_crossing_ask():
+    own = quote("0xa", SELL, "60240", "0.002")
+    s = state(mark="60300", asks=[("60240", "0.002"), ("60241", "0.001")], orders=[own])
+    acts = decide(s, CFG)
+    assert acts[0] == Cancel("0xa", reason="self_cross") and acts[1].tif == "IOC"

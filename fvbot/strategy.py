@@ -154,12 +154,28 @@ def unwind(state: State, cfg: Config) -> list[Place]:
     return [Place(side, px, qty, tif="IOC", post_only=False, reduce_only=True, reason="unwind")]
 
 
+def clear_self_cross(orders: list[Place], state: State) -> list:
+    """Self-trade prevention cancels an incoming order whose next match is our
+    own resting order. So before an IOC that would reach one of our quotes on
+    the other side, cancel those quotes first, then send the IOC."""
+    cancels: list = []
+    for p in orders:
+        for o in state.open_orders:
+            if o.side is None or o.side == p.side or o.price is None:
+                continue
+            if (p.side == SELL and o.price >= p.price) or (p.side == BUY and o.price <= p.price):
+                c = Cancel(o.order_id, reason="self_cross")
+                if c not in cancels:
+                    cancels.append(c)
+    return cancels + list(orders)
+
+
 def decide(state: State, cfg: Config) -> list:
     """Takes first (they are time-sensitive), then unwinds, then quotes."""
     takes = take_opportunities(state, cfg)
     if takes:
-        return takes
+        return clear_self_cross(takes, state)
     closes = unwind(state, cfg)
     if closes:
-        return closes
+        return clear_self_cross(closes, state)
     return reconcile(state, target_quotes(state, cfg), cfg)
