@@ -1,0 +1,6 @@
+# deploy/take-stats.sh on the live bot (AWS ap-northeast-1), first ~26 min of live trading,
+# 2026-12-02 ~14:41-15:07 UTC. A "take" = IOC against a reference-LP level that sat >= 3 bps
+# through the mark at the bot's last read.
+window_hours=0.43 takes=22 first_equity=1010 last_equity=1013.339391694
+through_mark_bps min=3.0 median=4.6 max=9.9
+signed_action_spacing_ms median=434

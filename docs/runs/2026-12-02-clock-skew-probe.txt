@@ -1,0 +1,11 @@
+# tools/clock_skew_probe.py, run 2026-12-02 ~15:08 UTC from WSL2 Ubuntu (clock verified against
+# the server's HTTP Date header, within 1 s). Signed account reads only (no nonce, no orders).
+local clock    -60s -> read expiry   -30s ahead: refused (unavailable)
+local clock    -20s -> read expiry   +10s ahead: accepted
+local clock     +0s -> read expiry   +30s ahead: accepted
+local clock    +20s -> read expiry   +50s ahead: accepted
+local clock    +30s -> read expiry   +60s ahead: accepted
+local clock    +35s -> read expiry   +65s ahead: refused (unavailable)
+local clock    +45s -> read expiry   +75s ahead: refused (unavailable)
+local clock    +85s -> read expiry  +115s ahead: refused (unavailable)
+local clock   +120s -> read expiry  +150s ahead: refused (unavailable)
