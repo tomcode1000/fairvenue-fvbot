@@ -1,0 +1,15 @@
+# secrets: bot keys, installation pins and continuity DBs live outside the repo
+*.key.json
+*agent*.json
+!docs/**/*.json
+.fairvenue/
+*.sqlite
+*.sqlite-*
+.env
+# local
+.venv/
+vendor-kit/
+__pycache__/
+.pytest_cache/
+data/journal*.jsonl
+data/*.jsonl

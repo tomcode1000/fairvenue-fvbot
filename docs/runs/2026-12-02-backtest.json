@@ -1,0 +1,11 @@
+{
+  "snapshots": 881,
+  "minutes": 30.0,
+  "fills": 48,
+  "maker_volume": "0",
+  "taker_volume": "2877.9972",
+  "position": "0.000",
+  "equity_change": "1.02664033600000000000000",
+  "orders_sent": 217,
+  "cancels_sent": 199
+}
