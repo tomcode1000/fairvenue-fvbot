@@ -372,3 +372,14 @@ def test_stop_that_cannot_finish_times_out(tmp_path):
     rows = [json.loads(line) for line in open(tmp_path / "j")]
     assert rows[-1]["kind"] == "stopped" and rows[-1].get("timeout") is True
     assert [r["kind"] for r in rows].count("key_changed") == 1
+
+
+def test_fills_are_journaled_once(tmp_path):
+    ex = sim()
+    b = bot(ex, path=str(tmp_path / "j"))
+    run(b.step())
+    run(ex.send(order(BUY, "60243.4", "0.001", tif="IOC", post_only=False)))
+    run(b.step())
+    run(b.step())
+    fills = [json.loads(line) for line in open(tmp_path / "j") if '"fill"' in line]
+    assert len(fills) == 1 and fills[0]["role"] == "taker" and fills[0]["qty"] == "0.001"

@@ -65,7 +65,22 @@ class Bot:
         self.backoff_until = 0
         self.stopping = False
         self.stop_since: float | None = None        # set when a stop is first seen
+        self.seen_fills: set = set()
         self.key_changed = None                       # callable -> bool, set by main()
+
+    def log_fills(self, state) -> None:
+        """Journal each fill once (volume is what the prizes rank). After a
+        restart recent fills are logged again; readers dedupe on the key."""
+        for f in state.fills:
+            k = (f.order_id, f.at_ms, str(f.quantity), str(f.price))
+            if k in self.seen_fills:
+                continue
+            self.seen_fills.add(k)
+            self.journal.write("fill", order_id=f.order_id, side=f.side, role=f.role,
+                               price=f.price, qty=f.quantity, fee=f.fee, at_ms=f.at_ms)
+        if len(self.seen_fills) > 5000:                # fills come back in a short window
+            self.seen_fills = {(f.order_id, f.at_ms, str(f.quantity), str(f.price))
+                               for f in state.fills}
 
     async def heartbeat(self, now_ms: int) -> None:
         if (not self.live or now_ms - self.last_beat < self.cfg.heartbeat_ms
@@ -93,6 +108,7 @@ class Bot:
                            open=len(state.open_orders),
                            best_bid=state.bids[0].price if state.bids else None,
                            best_ask=state.asks[0].price if state.asks else None)
+        self.log_fills(state)
         await self.heartbeat(state.now_ms)
         eod = end_of_day(state, self.cfg)
         if self.stopping or self.guard.halted:

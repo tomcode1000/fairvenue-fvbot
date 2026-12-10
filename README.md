@@ -57,6 +57,8 @@ Replay a recorded market: `python tools/sample_market.py data/m.jsonl 1800 2`, t
 
 24/7 hosting: `deploy/install-lightsail.sh` installs a hardened systemd service.
 
+Alerts: `deploy/push-telegram.sh token.txt` runs `fvbot.notify` as a second, read-only service. It sends hourly PnL/volume/Sharpe reports, the end-of-day verdict (qualifies or not), and alerts for a stalled bot, error bursts, negative day PnL, restarts and key expiry. Send `/status` to the Telegram bot at any time.
+
 ## Notes
 
 - On some Windows machines Python fails TLS to `app.fairvenue.xyz` with "certificate has
