@@ -292,3 +292,83 @@ def test_key_change_stops_bot_cleanly(tmp_path):
     run(asyncio.wait_for(b.run(), 5))
     kinds = [json.loads(line)["kind"] for line in open(tmp_path / "j")]
     assert "key_changed" in kinds and kinds[-1] == "stopped" and not ex.orders
+
+
+# --- end of day: flat by 00:00 UTC --------------------------------------------
+
+DAY_END = (NOW // 86_400_000 + 1) * 86_400_000
+
+
+def _hold_long(ex, b):
+    run(b.step())                                             # quotes up
+    run(ex.send(order(BUY, "60243.4", "0.001", tif="IOC", post_only=False)))
+    assert ex.position == D("0.001")
+
+
+def test_eod_window_cancels_quotes_and_opens_nothing(tmp_path):
+    ex = sim()
+    b = bot(ex, path=str(tmp_path / "j"))
+    run(b.step())
+    assert len(ex.orders) == 2
+    ex.set_market(DAY_END - 300_000, "60220", LP_BIDS, LP_ASKS)
+    run(b.step())
+    assert not ex.orders
+    n = len([a for a in ex.sent if a["type"] == "place"])
+    run(b.step())
+    assert len([a for a in ex.sent if a["type"] == "place"]) == n
+
+
+def test_eod_closes_position_near_mark(tmp_path):
+    ex = sim()
+    b = bot(ex, path=str(tmp_path / "j"))
+    _hold_long(ex, b)
+    ex.set_market(DAY_END - 300_000, "60220", [("60219.0", "0.005")], LP_ASKS)
+    for _ in range(3):
+        run(b.step())
+    assert ex.position == 0 and not ex.orders
+
+
+def test_eod_waits_for_a_fair_price_then_forces_flat(tmp_path):
+    ex = sim()
+    b = bot(ex, path=str(tmp_path / "j"))
+    _hold_long(ex, b)
+    ex.set_market(DAY_END - 300_000, "60220", LP_BIDS, LP_ASKS)  # best bid ~2.8 bp under mark
+    for _ in range(3):
+        run(b.step())
+    assert ex.position == D("0.001")                          # not dumped early
+    ex.set_market(DAY_END - 60_000, "60220", LP_BIDS, LP_ASKS)
+    for _ in range(2):
+        run(b.step())
+    assert ex.position == 0
+
+
+def test_trading_resumes_after_midnight(tmp_path):
+    ex = sim()
+    b = bot(ex, path=str(tmp_path / "j"))
+    ex.set_market(DAY_END - 120_000, "60220", LP_BIDS, LP_ASKS)
+    run(b.step())
+    assert not ex.orders
+    ex.set_market(DAY_END + 1_000, "60220", LP_BIDS, LP_ASKS)
+    run(b.step())
+    assert len(ex.orders) == 2
+
+
+def test_eod_disabled_trades_normally(tmp_path):
+    ex = sim()
+    ex.set_market(DAY_END - 60_000, "60220", LP_BIDS, LP_ASKS)
+    run(bot(ex, path=str(tmp_path / "j"), cfg=Config(eod_flat_s=0)).step())
+    assert len(ex.orders) == 2
+
+
+def test_stop_that_cannot_finish_times_out(tmp_path):
+    ex = sim()
+    b = bot(ex, path=str(tmp_path / "j"), cfg=Config(loop_ms=0, stop_timeout_s=0))
+
+    async def dead_key():
+        raise RuntimeError("unavailable")
+    ex.read = dead_key                                        # old key: every read fails
+    b.key_changed = lambda: True
+    run(asyncio.wait_for(b.run(), 30))
+    rows = [json.loads(line) for line in open(tmp_path / "j")]
+    assert rows[-1]["kind"] == "stopped" and rows[-1].get("timeout") is True
+    assert [r["kind"] for r in rows].count("key_changed") == 1

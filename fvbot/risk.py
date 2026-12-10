@@ -8,6 +8,7 @@ from decimal import Decimal
 
 from .config import Config
 from .model import BUY, SELL, KillAll, Place, State, floor_to
+from .strategy import unwind
 
 
 @dataclass
@@ -99,6 +100,34 @@ def flatten(state: State) -> list:
         return []
     return [Place(side, px, qty, tif="IOC", post_only=False, reduce_only=True,
                   reason="flatten")]
+
+
+DAY_MS = 86_400_000
+
+
+def seconds_to_day_end(now_ms: int) -> float:
+    return (DAY_MS - now_ms % DAY_MS) / 1000
+
+
+def end_of_day(state: State, cfg: Config) -> list | None:
+    """Day PnL is read off equity at 00:00 UTC, so an open position at midnight
+    is a bet on the last minutes' price. In the last ``eod_flat_s`` seconds:
+    cancel quotes, close inventory near the mark, and in the last
+    ``eod_force_s`` seconds close it through the book whatever the price.
+    Returns None outside the window (trade normally)."""
+    left = seconds_to_day_end(state.now_ms)
+    if not cfg.eod_flat_s or left > cfg.eod_flat_s:
+        return None
+    if any(not o.reduce_only for o in state.open_orders):
+        return [KillAll(reason="eod")]
+    if state.position == 0:
+        return []
+    closes = unwind(state, replace(cfg, unwind_enabled=True))
+    if closes:
+        return closes
+    if left <= cfg.eod_force_s:
+        return flatten(state)
+    return []
 
 
 def filter_actions(actions: list, state: State, cfg: Config) -> list:

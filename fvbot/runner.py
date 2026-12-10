@@ -21,7 +21,7 @@ from .config import Config
 from .metrics import DAY_MS, day_report
 from .budget import Churn, fee_switch
 from .model import Cancel, FeeMode, KillAll, Place
-from .risk import DayGuard, blockers, filter_actions, flatten
+from .risk import DayGuard, blockers, end_of_day, filter_actions, flatten
 from .strategy import decide
 
 
@@ -64,6 +64,7 @@ class Bot:
         self.equity: list[tuple[int, Decimal]] = []
         self.backoff_until = 0
         self.stopping = False
+        self.stop_since: float | None = None        # set when a stop is first seen
         self.key_changed = None                       # callable -> bool, set by main()
 
     async def heartbeat(self, now_ms: int) -> None:
@@ -93,8 +94,11 @@ class Bot:
                            best_bid=state.bids[0].price if state.bids else None,
                            best_ask=state.asks[0].price if state.asks else None)
         await self.heartbeat(state.now_ms)
+        eod = end_of_day(state, self.cfg)
         if self.stopping or self.guard.halted:
             actions = flatten(state)
+        elif eod is not None:
+            actions = eod
         elif state.now_ms < self.backoff_until:
             actions = []
         else:
@@ -138,7 +142,14 @@ class Bot:
             if self.stopping and (not self.live or acts == []):
                 self.journal.write("stopped")
                 return                                # flat, nothing resting
-            if self.key_changed and self.key_changed():
+            if self.stopping and self.stop_since is None:
+                self.stop_since = time.time()         # SIGTERM or key change
+            if self.stopping and time.time() - self.stop_since > self.cfg.stop_timeout_s:
+                # e.g. the old key is dead, so no step can succeed and we can
+                # never confirm flat; exit anyway so systemd restarts us
+                self.journal.write("stopped", timeout=True)
+                return
+            if not self.stopping and self.key_changed and self.key_changed():
                 self.journal.write("key_changed")     # systemd restarts us on the new key
                 self.stopping = True
             await asyncio.sleep(max(0.0, self.cfg.loop_ms / 1000 - (time.time() - t0)))

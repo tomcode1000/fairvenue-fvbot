@@ -24,6 +24,9 @@ class Config:
     heartbeat_ms: int = 60_000                   # dead man's switch refresh
     heartbeat_grace_ms: int = 90_000             # switch fires this long after last beat
     loop_ms: int = 2_000
+    eod_flat_s: int = 600                        # last N s of each UTC day: no new risk, work to flat
+    eod_force_s: int = 180                       # last N s: flatten through the book if still holding
+    stop_timeout_s: int = 120                    # exit a stop that cannot finish (e.g. dead key)
     fee_mode: str = ""                           # "PNL" or "FIXED" to switch once flat; "" leaves it
     churn_enabled: bool = False                  # spend day profit on extra taker volume
     churn_size: Decimal = Decimal("0.001")       # BTC per churn round trip

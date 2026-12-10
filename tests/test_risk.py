@@ -147,3 +147,15 @@ def test_clock_skew_blocks_trading():
     assert blockers(s, CFG) == ["clock_skew:85000ms"]
     s.clock_skew_ms = -2_000
     assert blockers(s, CFG) == []
+
+
+def test_end_of_day_window_bounds():
+    from fvbot.risk import end_of_day, seconds_to_day_end
+    from fvbot.config import Config
+    day_end = 1_796_256_000_000
+    assert seconds_to_day_end(day_end - 1000) == 1
+    assert seconds_to_day_end(day_end) == 86_400               # midnight starts a new day
+    cfg = Config()
+    assert end_of_day(state(now_ms=day_end - 601_000), cfg) is None
+    assert end_of_day(state(now_ms=day_end - 599_000), cfg) == []      # flat, nothing open
+    assert end_of_day(state(now_ms=day_end + 1), cfg) is None

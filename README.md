@@ -31,6 +31,7 @@ the side that would grow it. When the LP ladder goes stale against a moving mark
 | Dry run by default; orders need `--live` | `fvbot/runner.py` |
 | Position cap, counting every resting order on that side | `risk.filter_actions` |
 | Daily loss limit: flatten and stop until the next UTC day | `risk.DayGuard` |
+| Flat by 00:00 UTC: last 10 min no new risk, close near the mark, force-close in the last 3 min | `risk.end_of_day` |
 | Stop on a stale oracle or closed admission, and cancel quotes | `risk.blockers` |
 | Dead man's switch heartbeat, so quotes die if the bot dies | `Bot.heartbeat` |
 | Unknown outcomes resolved only by `recover_original()`, never resent | `LiveExchange.recover` |
