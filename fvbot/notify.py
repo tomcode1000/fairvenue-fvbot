@@ -125,6 +125,17 @@ class Watcher:
                     taker += notional
         return maker, taker
 
+    def trades(self, start: int, end: int) -> tuple[int, int]:
+        """(maker, taker) fill counts in [start, end)."""
+        maker = taker = 0
+        for at, role, _ in self.fills.values():
+            if start <= at < end:
+                if role == "maker":
+                    maker += 1
+                else:
+                    taker += 1
+        return maker, taker
+
     def marks(self) -> list[Decimal]:
         return [self.hour_marks[h] for h in sorted(self.hour_marks)]
 
@@ -139,11 +150,13 @@ class Watcher:
             return "No data from the bot yet."
         day = self.day_start or now_ms - now_ms % DAY_MS
         maker, taker = self.volume(day, day + DAY_MS)
+        n_maker, n_taker = self.trades(day, day + DAY_MS)
         sh = sharpe_so_far(self.marks() + ([self.prev_equity] if self.prev_equity is not None else []))
         age = (now_ms - self.last_state_ms) // 1000
         return (f"📊 fvbot · {hhmm(now_ms)} UTC\n"
                 f"Day PnL: {fmt(self.day_pnl())} USDC\n"
                 f"Equity: {fmt(Decimal(str(s['equity'])), False)} · position {s.get('pos')} BTC\n"
+                f"Trades today: {n_maker + n_taker} (taker {n_taker} · maker {n_maker})\n"
                 f"Volume today: maker ${fmt(maker, False)} · taker ${fmt(taker, False)}\n"
                 f"Sharpe so far: {fmt(sh, False) if sh is not None else 'n/a'} (needs > 1)\n"
                 f"Last update {age}s ago")
@@ -155,10 +168,12 @@ class Watcher:
         pnl = (have[-1] - have[0]) if len(have) >= 2 else None
         sh = sharpe_so_far(have) if len(have) == 25 else None
         maker, taker = self.volume(day, day + DAY_MS)
+        n_maker, n_taker = self.trades(day, day + DAY_MS)
         ok = pnl is not None and pnl > 0 and sh is not None and sh > 1
         verdict = "✅ qualifies for a volume prize" if ok else "❌ does not qualify (needs PnL > 0 and Sharpe > 1, all 24 hours)"
         return (f"🏁 Day {day_name(day)} finished\n"
                 f"PnL: {fmt(pnl)} USDC · Sharpe: {fmt(sh, False) if sh is not None else 'n/a'}\n"
+                f"Trades: {n_maker + n_taker} (taker {n_taker} · maker {n_maker})\n"
                 f"Volume: maker ${fmt(maker, False)} · taker ${fmt(taker, False)}\n"
                 f"Hours covered: {len(have) - 1 if have else 0}/24\n{verdict}")
 
@@ -208,9 +223,11 @@ class Watcher:
             self.reported_hour = hour_id
         elif hour_id != self.reported_hour and now_ms % HOUR_MS >= 60_000 and self.last_state:
             self.reported_hour = hour_id
-            maker, taker = self.volume(now_ms - now_ms % HOUR_MS - HOUR_MS, now_ms - now_ms % HOUR_MS)
+            h0 = now_ms - now_ms % HOUR_MS - HOUR_MS
+            maker, taker = self.volume(h0, h0 + HOUR_MS)
+            n_maker, n_taker = self.trades(h0, h0 + HOUR_MS)
             out.append(self.status(now_ms) +
-                       f"\nLast hour: {self.actions_hour} orders sent, {self.takes_hour} takes, "
+                       f"\nLast hour: {n_maker + n_taker} trades, {self.actions_hour} orders sent, "
                        f"maker ${fmt(maker, False)} · taker ${fmt(taker, False)}")
             self.actions_hour = self.takes_hour = 0
         return out

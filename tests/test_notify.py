@@ -105,7 +105,7 @@ def test_hourly_report_with_volume_and_counts():
     out = w.tick(DAY + HOUR_MS + 61_000)
     assert len(out) == 1
     msg = out[0]
-    assert "2 orders sent, 1 takes" in msg
+    assert "2 trades, 2 orders sent" in msg and "Trades today: 2 (taker 1 · maker 1)" in msg
     assert "maker $100.00 · taker $50.00" in msg
     assert not w.tick(DAY + HOUR_MS + 120_000)                      # once per hour
 
@@ -120,7 +120,7 @@ def test_day_summary_qualifies_on_steady_gains():
     w.feed(st(DAY + DAY_MS + 1000, eq))                             # next day starts
     out = w.tick(DAY + DAY_MS + 2000)
     summary = [m for m in out if "finished" in m]
-    assert summary and "✅ qualifies" in summary[0] and "24/24" in summary[0]
+    assert summary and "✅ qualifies" in summary[0] and "24/24" in summary[0] and "Trades: 0" in summary[0]
 
 
 def test_day_summary_fails_with_loss():
