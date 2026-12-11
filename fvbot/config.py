@@ -16,6 +16,7 @@ class Config:
     order_lifetime_ms: int = 120_000             # short GTC so stale quotes self-expire
     take_edge_bps: Decimal = Decimal("2.0")      # take a book level this far through mark
     take_enabled: bool = True
+    quote_enabled: bool = True                   # resting maker quotes; off = takes and unwinds only
     unwind_enabled: bool = True
     unwind_bps: Decimal = Decimal("1.0")        # pay at most this past mark to go flat
     max_mark_age_ms: int = 120_000               # stop quoting on a stale oracle

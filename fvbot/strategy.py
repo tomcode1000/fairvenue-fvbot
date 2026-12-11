@@ -184,4 +184,5 @@ def decide(state: State, cfg: Config) -> list:
     closes = unwind(state, cfg)
     if closes:
         return clear_self_cross(closes, state)
-    return reconcile(state, target_quotes(state, cfg), cfg)
+    want = target_quotes(state, cfg) if cfg.quote_enabled else {}
+    return reconcile(state, want, cfg)       # quotes off: cancels any resting quote

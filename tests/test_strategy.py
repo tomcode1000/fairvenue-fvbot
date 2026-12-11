@@ -265,3 +265,22 @@ def test_wider_edge_keeps_quotes_at_least_3bp_from_mark():
     mark = D("60220")
     assert (mark - q[BUY].price) / mark * 10000 >= 3
     assert (q[SELL].price - mark) / mark * 10000 >= 3
+
+
+def test_quotes_off_cancels_resting_quotes_and_places_none():
+    s = state(orders=[quote("a", SELL, "60242.4"), quote("b", BUY, "60204.4")])
+    acts = decide(s, Config(quote_enabled=False))
+    assert {a.order_id for a in acts if isinstance(a, Cancel)} == {"a", "b"}
+    assert not any(isinstance(a, Place) for a in acts)
+
+
+def test_quotes_off_still_takes_stale_levels():
+    s = state(mark="60260")                                   # LP ask 60243.4 sits ~2.8 bp under the mark
+    acts = decide(s, Config(quote_enabled=False, take_edge_bps=D("2")))
+    assert any(isinstance(a, Place) and a.reason == "take" and a.side == BUY for a in acts)
+
+
+def test_quotes_off_still_unwinds():
+    s = state(position="0.001", bids=[("60219.5", "0.005")])
+    acts = decide(s, Config(quote_enabled=False))
+    assert any(isinstance(a, Place) and a.reason == "unwind" for a in acts)
