@@ -220,3 +220,48 @@ def test_take_cancels_own_crossing_ask():
     s = state(mark="60300", asks=[("60240", "0.002"), ("60241", "0.001")], orders=[own])
     acts = decide(s, CFG)
     assert acts[0] == Cancel("0xa", reason="self_cross") and acts[1].tif == "IOC"
+
+
+# --- momentum guard: pull the quote the mark is running toward -----------------
+
+def _mom(bps, **kw):
+    s = state(**kw)
+    s.momentum_bps = D(bps)
+    return s
+
+
+def test_rising_mark_pulls_the_ask_keeps_the_bid():
+    q = target_quotes(_mom("2.5"), Config())
+    assert BUY in q and SELL not in q
+
+
+def test_falling_mark_pulls_the_bid_keeps_the_ask():
+    q = target_quotes(_mom("-2.5"), Config())
+    assert SELL in q and BUY not in q
+
+
+def test_small_moves_keep_both_quotes():
+    assert set(target_quotes(_mom("1.9"), Config())) == {BUY, SELL}
+    assert set(target_quotes(_mom("-1.9"), Config())) == {BUY, SELL}
+
+
+def test_guard_off_keeps_both_quotes():
+    assert set(target_quotes(_mom("50"), Config(momentum_guard_bps=D("0")))) == {BUY, SELL}
+
+
+def test_pulled_side_cancels_resting_quote():
+    from fvbot.strategy import reconcile
+    from fvbot.model import Cancel
+    s = _mom("3", orders=[quote("a", SELL, "60242.4"), quote("b", BUY, "60203.5")])
+    acts = reconcile(s, target_quotes(s, Config(edge_bps=D("1"))), Config(edge_bps=D("1")))
+    assert Cancel("a", reason="requote") in acts
+    assert not any(getattr(a, "order_id", None) == "b" for a in acts)
+
+
+def test_wider_edge_keeps_quotes_at_least_3bp_from_mark():
+    cfg = Config(edge_bps=D("3"))
+    s = state(bids=[("60219.0", "0.001")], asks=[("60221.0", "0.001")])   # tight book
+    q = target_quotes(s, cfg)
+    mark = D("60220")
+    assert (mark - q[BUY].price) / mark * 10000 >= 3
+    assert (q[SELL].price - mark) / mark * 10000 >= 3

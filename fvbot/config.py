@@ -24,7 +24,9 @@ class Config:
     heartbeat_ms: int = 60_000                   # dead man's switch refresh
     heartbeat_grace_ms: int = 90_000             # switch fires this long after last beat
     loop_ms: int = 2_000
-    eod_flat_s: int = 600                        # last N s of each UTC day: no new risk, work to flat
+    momentum_window_ms: int = 15_000             # look-back for the mark move
+    momentum_guard_bps: Decimal = Decimal("2.0") # pull the quote the mark is moving toward; 0 = off
+    eod_flat_s: int = 600                       # last N s of each UTC day: no new risk, work to flat
     eod_force_s: int = 180                       # last N s: flatten through the book if still holding
     stop_timeout_s: int = 120                    # exit a stop that cannot finish (e.g. dead key)
     fee_mode: str = ""                           # "PNL" or "FIXED" to switch once flat; "" leaves it

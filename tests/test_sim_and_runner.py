@@ -383,3 +383,24 @@ def test_fills_are_journaled_once(tmp_path):
     run(b.step())
     fills = [json.loads(line) for line in open(tmp_path / "j") if '"fill"' in line]
     assert len(fills) == 1 and fills[0]["role"] == "taker" and fills[0]["qty"] == "0.001"
+
+
+def test_runner_momentum_over_window(tmp_path):
+    b = bot(sim(), path=str(tmp_path / "j"), cfg=Config(momentum_window_ms=15_000))
+    assert b.momentum(0, D("60000")) == 0
+    assert b.momentum(5_000, D("60006")) == D("1")               # +1 bp vs t=0
+    m = b.momentum(20_000, D("60012"))                             # base = t=5s sample (at the horizon)
+    assert abs(m - D("1")) < D("0.001")
+    assert b.momentum(40_000, D("60012")) == D("0")              # flat for >15 s
+    assert b.momentum(41_000, None) == 0
+
+
+def test_step_pulls_ask_when_mark_jumps_up(tmp_path):
+    ex = sim()
+    b = bot(ex, path=str(tmp_path / "j"))
+    run(b.step())
+    assert {o["side"] for o in ex.orders.values()} == {BUY, SELL} if isinstance(ex.orders, dict) else True
+    ex.set_market(NOW + 4_000, "60240", LP_BIDS, LP_ASKS)        # +3.3 bp in 4 s
+    run(b.step())
+    sides = [o.side for o in run(ex.read())[0].open_orders]
+    assert SELL not in sides and BUY in sides

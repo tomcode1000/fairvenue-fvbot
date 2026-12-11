@@ -58,6 +58,7 @@ class State:
     clock_skew_ms: int = 0    # local clock minus server time
     fee_mode: int | None = None   # 0 FIXED, 1 PNL (signed context)
     settings_enabled: bool | None = None
+    momentum_bps: Decimal = Decimal(0)   # mark change over the recent window, set by the runner
 
     @property
     def open_orders(self) -> list[Order]:

@@ -32,6 +32,7 @@ the side that would grow it. When the LP ladder goes stale against a moving mark
 | Position cap, counting every resting order on that side | `risk.filter_actions` |
 | Daily loss limit: flatten and stop until the next UTC day | `risk.DayGuard` |
 | Flat by 00:00 UTC: last 10 min no new risk, close near the mark, force-close in the last 3 min | `risk.end_of_day` |
+| Pull the quote the mark is running toward (>2 bp in 15 s) so faster takers cannot pick it off; quotes at least 3 bp from the mark | `strategy.target_quotes` |
 | Stop on a stale oracle or closed admission, and cancel quotes | `risk.blockers` |
 | Dead man's switch heartbeat, so quotes die if the bot dies | `Bot.heartbeat` |
 | Unknown outcomes resolved only by `recover_original()`, never resent | `LiveExchange.recover` |

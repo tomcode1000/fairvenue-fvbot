@@ -52,9 +52,15 @@ def target_quotes(state: State, cfg: Config) -> dict[str, Place]:
     fair = fair_value(state, cfg)
     tick, step = state.tick, state.step
     out: dict[str, Place] = {}
+    # A fast mark move toward a quote is when faster takers pick it off: a
+    # rising mark makes our ask cheap, a falling mark makes our bid rich.
+    # Leave that side empty (reconcile cancels a resting one) until it calms.
+    guard = cfg.momentum_guard_bps
+    rising = bool(guard) and state.momentum_bps > guard
+    falling = bool(guard) and state.momentum_bps < -guard
 
     room_long = cfg.max_position - state.position
-    if room_long >= step:
+    if room_long >= step and not falling:
         cap = floor_to(fair * (1 - cfg.edge_bps * BPS), tick)
         px = cap if not bids else min(bids[0].price + tick, cap)
         if asks:
@@ -64,7 +70,7 @@ def target_quotes(state: State, cfg: Config) -> dict[str, Place]:
             out[BUY] = Place(BUY, px, qty, reason="quote")
 
     room_short = cfg.max_position + state.position
-    if room_short >= step:
+    if room_short >= step and not rising:
         cap = floor_to(fair * (1 + cfg.edge_bps * BPS), tick)
         cap = cap if cap >= fair * (1 + cfg.edge_bps * BPS) else cap + tick
         px = cap if not asks else max(asks[0].price - tick, cap)

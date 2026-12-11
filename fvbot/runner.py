@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import collections
 import json
 import os
 import signal
@@ -66,7 +67,19 @@ class Bot:
         self.stopping = False
         self.stop_since: float | None = None        # set when a stop is first seen
         self.seen_fills: set = set()
+        self.marks: collections.deque = collections.deque()
         self.key_changed = None                       # callable -> bool, set by main()
+
+    def momentum(self, now_ms: int, mark) -> Decimal:
+        """Mark change in bps over the last momentum_window_ms (0 without history)."""
+        if mark is None:
+            return Decimal(0)
+        self.marks.append((now_ms, mark))
+        horizon = now_ms - self.cfg.momentum_window_ms
+        while len(self.marks) > 1 and self.marks[1][0] <= horizon:
+            self.marks.popleft()                     # keep one sample at or before the horizon
+        old = self.marks[0][1]
+        return (mark - old) / old * 10_000 if old else Decimal(0)
 
     def log_fills(self, state) -> None:
         """Journal each fill once (volume is what the prizes rank). After a
@@ -101,11 +114,12 @@ class Bot:
             self.journal.write("recovery", status=recovered)
             return []
         state, mark_ms = await self.ex.read()
+        state.momentum_bps = self.momentum(state.now_ms, state.mark)
         self.guard.update(state)
         self.equity.append((state.now_ms, state.equity))
         self.journal.write("state", mark=state.mark, pos=state.position, equity=state.equity,
                            wallet=state.wallet, day_pnl=self.guard.day_pnl(state),
-                           open=len(state.open_orders),
+                           open=len(state.open_orders), mom=round(float(state.momentum_bps), 2),
                            best_bid=state.bids[0].price if state.bids else None,
                            best_ask=state.asks[0].price if state.asks else None)
         self.log_fills(state)
